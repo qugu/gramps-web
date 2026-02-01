@@ -25,13 +25,32 @@ export class GrampsjsViewEthnicityChart extends GrampsjsViewTreeChartBase {
   }
 
   _getPersonRules(grampsId) {
-    // Only fetch ancestors for ethnicity chart
+    // Fetch the person, their descendants, and all spouses
     return {
       function: 'or',
       rules: [
         {
-          name: 'IsLessThanNthGenerationAncestorOf',
+          name: 'HasIdOf',
+          values: [grampsId],
+        },
+        {
+          name: 'IsLessThanNthGenerationDescendantOf',
           values: [grampsId, this.nAnc + 1],
+        },
+        {
+          name: 'IsSpouseOfFilterMatch',
+          values: [
+            JSON.stringify({
+              function: 'or',
+              rules: [
+                {name: 'HasIdOf', values: [grampsId]},
+                {
+                  name: 'IsLessThanNthGenerationDescendantOf',
+                  values: [grampsId, this.nAnc + 1],
+                },
+              ],
+            }),
+          ],
         },
       ],
     }
@@ -40,11 +59,10 @@ export class GrampsjsViewEthnicityChart extends GrampsjsViewTreeChartBase {
   async _fetchData(grampsId) {
     this.loading = true
     const rules = this._getPersonRules(grampsId)
-    // Include attribute_list in the extend parameter to get ethnicity data
     const data = await this.appState.apiGet(
       `/api/people/?rules=${encodeURIComponent(JSON.stringify(rules))}&locale=${
         this.appState.i18n.lang || 'en'
-      }&profile=self&extend=event_ref_list,primary_parent_family,family_list,attribute_list`
+      }&profile=self&extend=event_ref_list,primary_parent_family,family_list&keys=gramps_id,handle,profile,primary_parent_family,family_list,extended,attribute_list`
     )
     this.loading = false
     if ('data' in data) {

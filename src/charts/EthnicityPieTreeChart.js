@@ -7,24 +7,128 @@ import {schemeTableau10} from 'd3-scale-chromatic'
 import {scaleOrdinal} from 'd3-scale'
 import {chartNameDisplayFormat} from '../util.js'
 
-// Extract ethnicity data from person's attribute_list
-export function getEthnicityFromPerson(person) {
-  const attr = person?.attribute_list?.find(
-    a => a.type === 'ethnicity' || a.type?.string === 'ethnicity'
+// Helper to get attributes by type (case-insensitive)
+function getAttributesByType(person, attrType) {
+  return (
+    person?.attribute_list?.filter(a => {
+      const type = (typeof a.type === 'string' ? a.type : a.type?.string) || ''
+      return type.toLowerCase() === attrType.toLowerCase()
+    }) || []
   )
-  if (!attr?.value) return null
-  try {
-    return JSON.parse(attr.value)
-  } catch {
-    return null
-  }
 }
 
-// Calculate ethnicity for a node (recursive)
-function calculateEthnicity(node) {
-  // Check if person has explicit ethnicity attribute
-  const explicit = getEthnicityFromPerson(node.person)
-  if (explicit) return explicit
+// Parse a single ethnicity entry like "German:50" or "German"
+function parseEthnicityEntry(entry) {
+  const trimmed = entry.trim()
+  if (!trimmed) return null
+
+  const colonIndex = trimmed.lastIndexOf(':')
+  if (colonIndex > 0) {
+    const ethnicity = trimmed.substring(0, colonIndex).trim()
+    const numStr = trimmed.substring(colonIndex + 1).trim()
+    const percentage = numStr ? Number(numStr) : null
+    if (ethnicity && percentage !== null && !Number.isNaN(percentage)) {
+      return {ethnicity, percentage}
+    }
+    if (ethnicity) {
+      return {ethnicity, percentage: null}
+    }
+  }
+  return {ethnicity: trimmed, percentage: null}
+}
+
+// Parse ethnicity attributes into an object
+// Supports formats:
+//   - Single: "German:50" or "German"
+//   - Comma-separated: "German:50,American:25" (from calculatedEthnicity)
+function parseEthnicityAttrs(attrs) {
+  const result = {}
+  let totalSpecified = 0
+  const unspecified = []
+
+  for (const attr of attrs) {
+    const value = attr.value?.trim() || ''
+
+    // Split by comma to handle "German:50,American:25" format
+    const entries = value.includes(',') ? value.split(',') : [value]
+
+    for (const entry of entries) {
+      const parsed = parseEthnicityEntry(entry)
+      // eslint-disable-next-line no-continue
+      if (!parsed || !parsed.ethnicity) continue
+
+      if (parsed.percentage !== null) {
+        result[parsed.ethnicity] =
+          (result[parsed.ethnicity] || 0) + parsed.percentage
+        totalSpecified += parsed.percentage
+      } else {
+        unspecified.push(parsed.ethnicity)
+      }
+    }
+  }
+
+  // Check for error: sum > 100
+  if (totalSpecified > 100) {
+    return {unknown: 100}
+  }
+
+  // Distribute remaining to unspecified ethnicities
+  const remaining = 100 - totalSpecified
+  if (unspecified.length > 0) {
+    const share = remaining / unspecified.length
+    for (const eth of unspecified) {
+      result[eth] = (result[eth] || 0) + share
+    }
+  } else if (remaining > 0) {
+    // Add unknown for the remainder
+    result.unknown = remaining
+  }
+
+  return result
+}
+
+// Extract ethnicity data from person's attribute_list
+// Priority: explicit Ethnicity > calculatedEthnicity
+// Returns {ethnicity: {...}, isExplicit: boolean} or null
+export function getEthnicityFromPerson(person, returnMetadata = false) {
+  // 1. Check explicit Ethnicity first (human-set)
+  const explicitAttrs = getAttributesByType(person, 'Ethnicity')
+  if (explicitAttrs.length > 0) {
+    const result = parseEthnicityAttrs(explicitAttrs)
+    if (returnMetadata) {
+      return {ethnicity: result, isExplicit: true}
+    }
+    return result
+  }
+
+  // 2. Check calculatedEthnicity (auto-saved fallback)
+  const calculatedAttrs = getAttributesByType(person, 'calculatedEthnicity')
+  if (calculatedAttrs.length > 0) {
+    const result = parseEthnicityAttrs(calculatedAttrs)
+    if (returnMetadata) {
+      return {ethnicity: result, isExplicit: false}
+    }
+    return result
+  }
+
+  return null
+}
+
+// Serialize ethnicity object to string format for saving
+// {German: 50, American: 25} → "German:50,American:25"
+export function serializeEthnicity(ethnicityObj) {
+  if (!ethnicityObj) return ''
+  return Object.entries(ethnicityObj)
+    .filter(([k, v]) => k !== 'unknown' && v > 0)
+    .map(([k, v]) => `${k}:${Math.round(v * 100) / 100}`)
+    .join(',')
+}
+
+// Calculate ethnicity for a node in ANCESTOR tree (recursive, going UP)
+function calculateEthnicityAncestor(node) {
+  // Check if person has ethnicity attribute (explicit or calculated)
+  const existing = getEthnicityFromPerson(node.person)
+  if (existing) return existing
 
   // If no children (no parents in tree), return 100% unknown
   if (!node.children || node.children.length === 0) {
@@ -34,12 +138,12 @@ function calculateEthnicity(node) {
   // Get father and mother ethnicity (children[0] = father, children[1] = mother)
   const fatherEth =
     node.children[0] && Object.keys(node.children[0]).length > 0
-      ? calculateEthnicity(node.children[0])
+      ? calculateEthnicityAncestor(node.children[0])
       : {unknown: 100}
 
   const motherEth =
     node.children[1] && Object.keys(node.children[1]).length > 0
-      ? calculateEthnicity(node.children[1])
+      ? calculateEthnicityAncestor(node.children[1])
       : {unknown: 100}
 
   // Combine 50% from each parent
@@ -54,12 +158,73 @@ function calculateEthnicity(node) {
   return combined
 }
 
+// Calculate ethnicity for a node in DESCENDANT tree (going DOWN)
+// Each child inherits 50% from each parent
+function calculateEthnicityDescendant(node, parentEthnicities = null) {
+  let ethnicity
+  let hasExplicitEthnicity = false
+
+  // Check if person has ethnicity attribute (explicit or calculated)
+  const existingData = getEthnicityFromPerson(node.person, true)
+
+  if (existingData) {
+    ethnicity = existingData.ethnicity
+    hasExplicitEthnicity = existingData.isExplicit
+  } else if (node.parents && node.parents.length > 0) {
+    // Calculate from parents (attached to node by tree builder)
+    const parent1 = node.parents[0]
+    const parent2 = node.parents[1]
+
+    const parent1Eth = parent1?.ethnicity ||
+      getEthnicityFromPerson(parent1) || {unknown: 100}
+    const parent2Eth = parent2?.ethnicity ||
+      getEthnicityFromPerson(parent2) || {unknown: 100}
+
+    // Combine 50% from each parent
+    ethnicity = {}
+    for (const [key, value] of Object.entries(parent1Eth)) {
+      ethnicity[key] = (ethnicity[key] || 0) + value * 0.5
+    }
+    for (const [key, value] of Object.entries(parent2Eth)) {
+      ethnicity[key] = (ethnicity[key] || 0) + value * 0.5
+    }
+  } else if (parentEthnicities) {
+    // Use passed parent ethnicities
+    ethnicity = parentEthnicities
+  } else {
+    // Root person with no explicit ethnicity
+    ethnicity = {unknown: 100}
+  }
+
+  // Store calculated ethnicity on node
+  // eslint-disable-next-line no-param-reassign
+  node.ethnicity = ethnicity
+  // eslint-disable-next-line no-param-reassign
+  node._hasExplicitEthnicity = hasExplicitEthnicity
+
+  // Recursively calculate for children
+  if (node.children) {
+    for (const child of node.children) {
+      calculateEthnicityDescendant(child)
+    }
+  }
+
+  return ethnicity
+}
+
 // Build tree with computed ethnicity at each node
-function buildTreeWithEthnicity(data) {
+export function buildTreeWithEthnicity(data, isDescendantTree = false) {
+  if (isDescendantTree) {
+    // For descendant tree, calculate ethnicity going DOWN from root
+    calculateEthnicityDescendant(data)
+    return data
+  }
+
+  // For ancestor tree, calculate ethnicity going UP from leaves
   function processNode(node) {
     if (!node || Object.keys(node).length === 0) return node
 
-    const ethnicity = calculateEthnicity(node)
+    const ethnicity = calculateEthnicityAncestor(node)
     const result = {...node, ethnicity}
 
     if (node.children) {
@@ -242,10 +407,11 @@ function EthnicityPieTreeChartCore(
     orientation = 'LTR',
     nameDisplayFormat = chartNameDisplayFormat.surnameThenGiven,
     colorScale = null,
+    isDescendantTree = false,
   } = {}
 ) {
   // Build tree with computed ethnicity
-  const dataWithEthnicity = buildTreeWithEthnicity(data)
+  const dataWithEthnicity = buildTreeWithEthnicity(data, isDescendantTree)
 
   // Create hierarchical data structure
   const root = hierarchy(dataWithEthnicity)
@@ -373,8 +539,12 @@ export function EthnicityPieTreeChart(dataAncestors, chartsettings) {
 
   const chartContent = svg.append('g').attr('id', 'chart-content')
 
-  // Build tree with computed ethnicity
-  const dataWithEthnicity = buildTreeWithEthnicity(dataAncestors)
+  // Build tree with computed ethnicity (for legend calculation)
+  const isDescendantTree = chartsettings.isDescendantTree || false
+  const dataWithEthnicity = buildTreeWithEthnicity(
+    dataAncestors,
+    isDescendantTree
+  )
 
   // Collect all ethnicities for color scale
   const ethnicities = Array.from(collectEthnicities(dataWithEthnicity))
