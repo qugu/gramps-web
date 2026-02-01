@@ -12,16 +12,16 @@ export class GrampsjsViewEthnicityChart extends GrampsjsViewTreeChartBase {
 
   constructor() {
     super()
-    this.nAnc = 4
-    this.nDesc = 0
-    this._setAnc = true
-    this._setDesc = false
+    this.nAnc = 0
+    this.nDesc = 4
+    this._setAnc = false
+    this._setDesc = true
     this._setMaxImages = false
     this.showAxis = false
   }
 
   _resetLevels() {
-    this.nAnc = 4
+    this.nDesc = 4
   }
 
   _getPersonRules(grampsId) {
@@ -35,7 +35,7 @@ export class GrampsjsViewEthnicityChart extends GrampsjsViewTreeChartBase {
         },
         {
           name: 'IsLessThanNthGenerationDescendantOf',
-          values: [grampsId, this.nAnc + 1],
+          values: [grampsId, this.nDesc + 1],
         },
         {
           name: 'IsSpouseOfFilterMatch',
@@ -46,7 +46,7 @@ export class GrampsjsViewEthnicityChart extends GrampsjsViewTreeChartBase {
                 {name: 'HasIdOf', values: [grampsId]},
                 {
                   name: 'IsLessThanNthGenerationDescendantOf',
-                  values: [grampsId, this.nAnc + 1],
+                  values: [grampsId, this.nDesc + 1],
                 },
               ],
             }),
@@ -78,7 +78,7 @@ export class GrampsjsViewEthnicityChart extends GrampsjsViewTreeChartBase {
     return html`
       <grampsjs-ethnicity-pie-chart
         grampsId=${this.grampsId}
-        depth=${this.nAnc + 1}
+        depth=${this.nDesc + 1}
         .data=${this._data}
         .appState="${this.appState}"
         ?showAxis="${this.showAxis}"
