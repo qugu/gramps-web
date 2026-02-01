@@ -239,6 +239,8 @@ export const grampsStrings = [
   'Entire Database',
   'Error',
   'Estimated',
+  'Ethnicity',
+  'Ethnicity Chart',
   'Event Note',
   'Event Reference Editor',
   'Event Reference Note',
