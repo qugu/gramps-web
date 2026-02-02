@@ -327,7 +327,7 @@ function createPieNode(
     .attr('fill', d => colorScale(d.data.label))
     .attr('fill-opacity', 0.7)
     .attr('stroke', 'var(--grampsjs-body-font-color-70)')
-    .attr('stroke-width', 1.5)
+    .attr('stroke-width', 0.75)
     .append('title')
     .text(d => `${d.data.label}: ${d.data.value.toFixed(1)}%`)
 

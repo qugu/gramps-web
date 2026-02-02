@@ -203,7 +203,7 @@ class GrampsjsEthnicityPieChart extends GrampsjsChartBase {
     // Silently save calculated ethnicity in the background (limited to MAX_SAVE_DEPTH generations)
     this._traverseAndSave(dataWithEthnicity)
 
-    const pieRadius = 40
+    const pieRadius = 55
     return html`
       ${EthnicityPieTreeChart(data, {
         depth: this.depth,
