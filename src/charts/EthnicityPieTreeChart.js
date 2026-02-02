@@ -164,12 +164,13 @@ function calculateEthnicityDescendant(node, parentEthnicities = null) {
   let ethnicity
   let hasExplicitEthnicity = false
 
-  // Check if person has ethnicity attribute (explicit or calculated)
-  const existingData = getEthnicityFromPerson(node.person, true)
-
-  if (existingData) {
-    ethnicity = existingData.ethnicity
-    hasExplicitEthnicity = existingData.isExplicit
+  // Check if person has EXPLICIT ethnicity attribute (human-set)
+  // Note: We only use explicit ethnicity here, not calculatedEthnicity,
+  // because we want to recalculate from parents to pick up any changes
+  const explicitAttrs = getAttributesByType(node.person, 'Ethnicity')
+  if (explicitAttrs.length > 0) {
+    ethnicity = parseEthnicityAttrs(explicitAttrs)
+    hasExplicitEthnicity = true
   } else if (node.parents && node.parents.length > 0) {
     // Calculate from parents (attached to node by tree builder)
     const parent1 = node.parents[0]
@@ -192,8 +193,17 @@ function calculateEthnicityDescendant(node, parentEthnicities = null) {
     // Use passed parent ethnicities
     ethnicity = parentEthnicities
   } else {
-    // Root person with no explicit ethnicity
-    ethnicity = {unknown: 100}
+    // No parents available - check for saved calculatedEthnicity as fallback
+    const calculatedAttrs = getAttributesByType(
+      node.person,
+      'calculatedEthnicity'
+    )
+    if (calculatedAttrs.length > 0) {
+      ethnicity = parseEthnicityAttrs(calculatedAttrs)
+    } else {
+      // No data at all - unknown
+      ethnicity = {unknown: 100}
+    }
   }
 
   // Store calculated ethnicity on node
