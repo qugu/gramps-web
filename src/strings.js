@@ -310,6 +310,8 @@ export const grampsStrings = [
   'Error',
   'Esperanto',
   'Estimated',
+  'Ethnicity',
+  'Ethnicity Chart',
   'Event Note',
   'Event Reference Editor',
   'Event Reference Note',
